@@ -287,7 +287,7 @@ Trong emulator, `localhost` là chính emulator. App tự dùng `10.0.2.2:8081` 
 
 ## 🔧 Cấu hình `.env`
 
-File `be-web-admin\.env` được Docker Compose nạp **khi chạy container**; Docker build context và image không chứa file này. Khi chạy Spring trực tiếp, Spring Boot đọc `.env` qua cấu hình import tùy chọn. File `.env` chứa secrets và phải được giữ ngoài Git.
+File `be-web-admin\.env` được Docker Compose nạp **khi chạy container**; Docker build context và image không chứa file này. Khi chạy Spring trực tiếp, Spring Boot đọc `.env` qua cấu hình import tùy chọn. File `.env` chứa secrets và phải được giữ ngoài Git. Repo chỉ công khai `be-web-admin/.env.example` làm mẫu; các giá trị `change-me` trong đó cố ý không hợp lệ để tránh chạy nhầm.
 
 | Biến | Ý nghĩa | Giá trị mặc định / lưu ý |
 |---|---|---|
