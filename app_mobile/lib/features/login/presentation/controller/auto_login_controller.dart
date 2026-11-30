@@ -38,10 +38,7 @@ class AutoLoginController {
           break; // access token không dùng được -> thử refresh token
       }
 
-      final byRefresh = await _service.loginByRefreshToken(
-        session.refreshToken,
-        adminId: session.adminId,
-      );
+      final byRefresh = await _service.loginByRefreshToken(session.refreshToken);
       switch (byRefresh) {
         case AutoLoginSuccess(:final newSession):
           if (newSession != null) {

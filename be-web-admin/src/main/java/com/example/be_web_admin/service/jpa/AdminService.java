@@ -19,4 +19,6 @@ public interface AdminService {
     public List<Admin> getAllAdmins() throws JpaSystemException;
 
     public String getAdminNameByAdminId(Long adminId) throws JpaSystemException;
+
+    public boolean comparePasswordBcrypt(String rawText, String hashedPassword, int strength);
 }

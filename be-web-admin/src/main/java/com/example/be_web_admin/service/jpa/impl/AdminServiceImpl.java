@@ -73,62 +73,50 @@ public class AdminServiceImpl implements AdminService {
     public Object loginAdmin(Long adminId, String password) throws RedisBusyException, JpaSystemException {
         // 1. Tìm sinh viên theo ID
         Admin adminFound = adminRepository.findAdminByAdminId(adminId);
-        if (adminFound == null) {
-            Map<String, Object> responseNotFound = new HashMap<>();
-            responseNotFound.put("success", false);
-            responseNotFound.put("message", "Admin Id or password is wrong.");
-            responseNotFound.put("data", null);
-            return responseNotFound;
+        if (adminFound == null || !comparePasswordBcrypt(password, adminFound.getPassword(), 12)) {
+            Map<String, Object> errorResponse = new HashMap<>();
+            errorResponse.put("success", false);
+            errorResponse.put("message", "Admin Id or password is wrong.");
+            errorResponse.put("data", null);
+            return errorResponse;
         }
 
-        // 2. Kiểm tra mật khẩu chuẩn bảo mật BCrypt
-        int strengthPassword = 12;
-        boolean isMatch = comparePasswordBcrypt(password, adminFound.getPassword(), strengthPassword);
-        if (!isMatch) {
-            Map<String, Object> responsePasswordNotMatched = new HashMap<>();
-            responsePasswordNotMatched.put("success", false);
-            responsePasswordNotMatched.put("message", "Admin Id or password is wrong.");
-            responsePasswordNotMatched.put("data", null);
-            return responsePasswordNotMatched;
-        }
-
-        // 3. Tạo cặp JWT Token RIÊNG BIỆT (Access Token & Refresh Token)
-        // - Access Token (5 phút): Dùng để xác thực request thông thường.
-        // - Refresh Token (30 ngày): Dùng để xin cấp lại Access Token mới.
+        // 2. Tạo cặp JWT Token RIÊNG BIỆT (Access Token & Refresh Token)
         String accessToken = adminJwtTokenProvider.generateAccessToken(adminFound.getAdminId());
         String refreshToken = adminJwtTokenProvider.generateRefreshToken(adminFound.getAdminId());
-
         LocalDateTime now = LocalDateTime.now();
 
-        // 4. Lưu Access Token vào Cache (nếu hệ thống cũ của bạn yêu cầu lưu cả Access Token)
+        // 3. Lưu Access Token vào Cache
         AdminAccessToken adminAccessToken = new AdminAccessToken();
-        adminAccessToken.setJwtToken(accessToken); // Dùng đúng accessToken
+        adminAccessToken.setJwtToken(accessToken);
         adminAccessToken.setAdminId(adminId);
         adminAccessToken.setDateLogin(now);
 
-        Map<String, Object> responseSuccess = new HashMap<>();
-
-        // Lưu Access Token thành công -> Tiến hành lưu Refresh Token
-        if (adminTokenService.addAdminAccessToken(adminAccessToken)) {
-            AdminRefreshToken adminRefreshToken = new AdminRefreshToken();
-            adminRefreshToken.setJwtToken(refreshToken); // Dùng đúng refreshToken (KHÔNG dùng chung accessToken)
-            adminRefreshToken.setAdminId(adminId);
-            adminRefreshToken.setDateLogin(now);
-
-            // Lưu Refresh Token thành công -> Trả về kết quả cho FE
-            if (adminTokenService.addAdminRefreshToken(adminRefreshToken)) {
-                responseSuccess.put("success", true);
-                responseSuccess.put("message", "Login successfully"); // Sửa lại chính tả "message"
-
-                Map<String, Object> responseSuccessData = new HashMap<>();
-                responseSuccessData.put("adminId", adminAccessToken.getAdminId());
-                responseSuccessData.put("adminName", adminFound.getAdminName());
-                responseSuccessData.put("accessToken", accessToken);   // Trả về Access Token
-                responseSuccessData.put("refreshToken", refreshToken); // Trả thêm Refresh Token cho FE lưu trữ
-
-                responseSuccess.put("data", responseSuccessData);
-            }
+        if (!adminTokenService.addAdminAccessToken(adminAccessToken)) {
+            throw new IllegalStateException("Failed to cache access token");
         }
+
+        // 4. Lưu Refresh Token
+        AdminRefreshToken adminRefreshToken = new AdminRefreshToken();
+        adminRefreshToken.setJwtToken(refreshToken);
+        adminRefreshToken.setAdminId(adminId);
+        adminRefreshToken.setDateLogin(now);
+
+        if (!adminTokenService.addAdminRefreshToken(adminRefreshToken)) {
+            throw new IllegalStateException("Failed to cache refresh token");
+        }
+
+        Map<String, Object> responseSuccessData = new HashMap<>();
+        responseSuccessData.put("adminId", adminFound.getAdminId());
+        responseSuccessData.put("adminName", adminFound.getAdminName());
+        responseSuccessData.put("accessToken", accessToken);
+        responseSuccessData.put("refreshToken", refreshToken);
+
+        Map<String, Object> responseSuccess = new HashMap<>();
+        responseSuccess.put("success", true);
+        responseSuccess.put("message", "Login successfully");
+        responseSuccess.put("data", responseSuccessData);
+
         return responseSuccess;
     }
 
@@ -170,6 +158,9 @@ public class AdminServiceImpl implements AdminService {
 
     @Override
     public String getAdminNameByAdminId(Long adminId) throws JpaSystemException {
+        if (adminId == null) {
+            return null;
+        }
         Admin adminFound = adminRepository.findAdminByAdminId(adminId);
         if (adminFound != null) {
             return adminFound.getAdminName();
@@ -177,12 +168,18 @@ public class AdminServiceImpl implements AdminService {
         return null;
     }
 
+
+
 //    public String generateHash(String rawText, int strength) {
 //        BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(strength);
 //        return encoder.encode(rawText);
 //    }
 
+    @Override
     public boolean comparePasswordBcrypt(String rawText, String hashedPassword, int strength) {
+        if (rawText == null || hashedPassword == null) {
+            return false;
+        }
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(strength);
         return encoder.matches(rawText, hashedPassword);
     }

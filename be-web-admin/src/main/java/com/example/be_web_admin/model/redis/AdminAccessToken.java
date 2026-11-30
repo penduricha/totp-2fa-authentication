@@ -37,12 +37,15 @@ public class AdminAccessToken implements Serializable {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long adminAccessTokenId;
 
-    // Khóa chính (Key trên Redis sẽ có dạng: admin_tokens:adminId)
+    @Indexed
     private Long adminId;
 
     @Column(unique = true)
     @Indexed
     private String jwtToken;
+
+    @Indexed
+    private Long sessionId;
 
     private LocalDateTime dateLogin;
 }

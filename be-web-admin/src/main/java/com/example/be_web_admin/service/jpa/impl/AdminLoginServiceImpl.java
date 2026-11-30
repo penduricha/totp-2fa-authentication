@@ -24,10 +24,12 @@ import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Đăng nhập một request duy nhất gồm adminId, password và totpCode (tùy chọn):
@@ -289,12 +291,53 @@ public class AdminLoginServiceImpl {
 
     private String loginIpFailKey(String ip) {
         String normalized = ip == null || ip.isBlank() ? "unknown" : ip.trim();
+        // For IPv6, hash only the /64 prefix to group shared networks (CGNAT, corporate).
+        // This prevents rate-limit evasion via IPv6 rotation while not penalizing
+        // legitimate users sharing a /64. For IPv4, hash the full address.
+        String toHash = normalized;
+        if (normalized.contains(":")) { // IPv6
+            int idx = normalized.indexOf('%'); // strip zone ID if present (e.g., %eth0)
+            String addr = idx >= 0 ? normalized.substring(0, idx) : normalized;
+            // Expand compressed IPv6 (::) then take first 4 hextets (64 bits)
+            String expanded = expandIPv6(addr);
+            String[] hextets = expanded.split(":");
+            if (hextets.length >= 4) {
+                toHash = String.join(":", java.util.Arrays.copyOf(hextets, 4)) + "::/64";
+            }
+        }
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(normalized.getBytes(StandardCharsets.UTF_8));
+                    .digest(toHash.getBytes(StandardCharsets.UTF_8));
             return LOGIN_IP_FAIL_KEY + HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is not available", impossible);
+        }
+    }
+
+    /**
+     * Expand compressed IPv6 address to full 8 hextets.
+     * Example: "2001:db8::1" -> "2001:0db8:0000:0000:0000:0000:0000:0001"
+     */
+    private String expandIPv6(String addr) {
+        try {
+            if (!addr.contains("::")) {
+                return Arrays.stream(addr.split(":"))
+                        .map(h -> String.format("%04x", Integer.parseUnsignedInt(h.isEmpty() ? "0" : h, 16)))
+                        .collect(Collectors.joining(":"));
+            }
+            String[] parts = addr.split("::", 2);
+            String[] left = parts[0].isEmpty() ? new String[0] : parts[0].split(":");
+            String[] right = parts.length > 1 && !parts[1].isEmpty() ? parts[1].split(":") : new String[0];
+            int zerosNeeded = 8 - left.length - right.length;
+            String[] expanded = new String[8];
+            int i = 0;
+            for (String h : left) expanded[i++] = String.format("%04x", Integer.parseUnsignedInt(h, 16));
+            for (int z = 0; z < zerosNeeded; z++) expanded[i++] = "0000";
+            for (String h : right) expanded[i++] = String.format("%04x", Integer.parseUnsignedInt(h, 16));
+            return String.join(":", expanded);
+        } catch (NumberFormatException e) {
+            log.warn("Invalid IPv6 part encountered: {}", addr);
+            return "0000:0000:0000:0000:0000:0000:0000:0000";
         }
     }
 
@@ -304,7 +347,8 @@ public class AdminLoginServiceImpl {
         Object accessToken = tokens.get("accessToken");
         Object refreshToken = tokens.get("refreshToken");
         if (accessToken == null || refreshToken == null) {
-            throw new IllegalStateException("Không tạo được token cho admin " + admin.getAdminId());
+            log.error("Failed to generate tokens for adminId: {}", admin.getAdminId());
+            return LoginOutcome.of(LoginStatus.SYSTEM_EXCEPTION);
         }
         return LoginOutcome.ok(String.valueOf(accessToken), String.valueOf(refreshToken));
     }

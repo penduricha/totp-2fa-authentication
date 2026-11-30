@@ -25,11 +25,9 @@ class AutoLoginService {
     return _map(response, onSuccess: (_) => const AutoLoginSuccess());
   }
 
-  /// [adminId] chỉ dùng để ghép lại phiên mới (phản hồi refresh chỉ chứa token).
-  Future<AutoLoginResult> loginByRefreshToken(
-    String refreshToken, {
-    required int adminId,
-  }) async {
+  /// Server extracts adminId from the refresh token itself; no need to pass it.
+  /// The response contains both new accessToken and refreshToken (rotation).
+  Future<AutoLoginResult> loginByRefreshToken(String refreshToken) async {
     final response = await _get(_refreshTokenPath, refreshToken);
     if (response == null) return const AutoLoginFailure();
     return _map(
@@ -38,10 +36,13 @@ class AutoLoginService {
         final data = body['data'];
         final access = data is Map ? data['accessToken'] : null;
         final refresh = data is Map ? data['refreshToken'] : null;
-        if (access is! String || refresh is! String) return const AutoLoginFailure();
+        final adminId = data is Map ? data['adminId'] : null;
+        if (access is! String || refresh is! String || adminId == null) {
+          return const AutoLoginFailure();
+        }
         return AutoLoginSuccess(
           newSession: AuthSession(
-            adminId: adminId,
+            adminId: adminId is int ? adminId : (int.tryParse(adminId.toString()) ?? (throw FormatException('Invalid adminId type: $adminId'))),
             accessToken: access,
             refreshToken: refresh,
           ),

@@ -4,7 +4,7 @@ import '@/assets/style/theme-color.scss';
 import RouterMgmt from "@/router/RouterMgmt.js";
 import ButtonRed from "@/components/button/button_red/ButtonRed.vue";
 
-import AdminStorage from "@/local_storage/AdminStorage.js";
+import { LoginLockManager } from "@/local_storage/LoginLockManager.js";
 import {AdminAccount} from "@/model/AdminAccount.js";
 import AdminRepository, {REQUEST_STATUS} from "@/repository/AdminRepository.js";
 import Footer from "@/components/footer/Footer.vue";
@@ -451,43 +451,38 @@ export default {
        ------------------------------------------------------------ */
     handleRememberMe() {
       if (this.rememberMe === true) {
-        this.saveDataInputToLocalStorage();
+        AdminStorage.saveRememberMe(this.adminId);
       } else {
-        this.removeDataInputFromLocalStorage();
+        AdminStorage.removeRememberMe();
       }
     },
 
     removeDataInputFromLocalStorage() {
-      const adminLocalStorage = new AdminStorage();
-      adminLocalStorage.removeLocalStorageRememberMe();
+      try {
+        AdminStorage.removeRememberMe();
+      } catch (e) {}
     },
 
     saveDataInputToLocalStorage() {
       if (this.adminId) {
-        new AdminStorage().saveLocalStorageRememberMe(this.adminId);
+        try {
+          localStorage.setItem('login.rememberMe.adminId', this.adminId);
+        } catch (e) {}
       }
     },
 
     getStatusCheckBoxRememberMe() {
-      /* neu local storage có save thì true ngược lại thì false */
-      /* neu tru thi set input*/
-      const adminLocalStorage = new AdminStorage();
-      let adminFetched = adminLocalStorage
-          .getLocalStorageRememberMe();
-      if (!adminFetched || (
-          typeof adminFetched === 'object'
-          && Object.keys(adminFetched).length === 0)) {
+      try {
+        const adminId = AdminStorage.getRememberMe();
+        if (adminId) {
+          this.rememberMe = true;
+          this.adminId = adminId;
+          this.password = '';
+        } else {
+          this.rememberMe = false;
+        }
+      } catch (e) {
         this.rememberMe = false;
-      } else {
-        this.rememberMe = true;
-        this.setDataInputFromLocalStorage(adminFetched);
-      }
-    },
-
-    setDataInputFromLocalStorage(adminFetched) {
-      if (adminFetched?.adminId) {
-        this.adminId = String(adminFetched.adminId);
-        this.password = '';
       }
     }
   },
