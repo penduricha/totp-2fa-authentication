@@ -33,6 +33,14 @@ class LoginController extends ChangeNotifier {
     required int adminId,
     required String password,
   }) async {
+    // Basic input validation
+    if (adminId <= 0) {
+      return const LoginFailure('Invalid Admin ID.');
+    }
+    if (password.length < 4) {
+      return const LoginFailure('Password too short.');
+    }
+
     _setLoading(true);
     try {
       final admin = AdminLogin(

@@ -1,0 +1,106 @@
+services:
+  mariadb:
+    image: mariadb:10.11
+    container_name: totp_mariadb
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_secure_password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-totp_db}
+      MYSQL_USER: ${MYSQL_USER:-totp_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-totp_password}
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - totp_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: totp_redis
+    restart: always
+    command: redis-server --requirepass ${REDIS_PASSWORD:-redis_secure_password}
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_secure_password}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - totp_net
+
+  backend:
+    build:
+      context: ./be-web-admin
+    container_name: totp_backend
+    restart: always
+    env_file:
+      - ./be-web-admin/.env
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      - SPRING_DATASOURCE_URL=jdbc:mariadb://mariadb:3306/${MYSQL_DATABASE:-totp_db}
+      - SPRING_DATASOURCE_USERNAME=${MYSQL_USER:-totp_user}
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_PASSWORD:-totp_password}
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_PASSWORD=${REDIS_PASSWORD:-redis_secure_password}
+      - TOTP_MASTER_SECRET=${TOTP_MASTER_SECRET:-HeThongBaoMat2FA_NTT_2026_TQN}
+      # Override với giá trị từ be-web-admin/.env
+      - JWT_SECRET_BASE64=${JWT_SECRET_BASE64}
+      - TOTP_MASTER_KEY_V2=${TOTP_MASTER_KEY_V2}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS}
+      - AUTH_COOKIE_SECURE=${AUTH_COOKIE_SECURE}
+    ports:
+      - "8081:8081"
+    networks:
+      - totp_net
+
+  frontend:
+    build:
+      context: ./fe_web_admin
+      args:
+        VITE_SPRING_PROTOCOL: http
+        VITE_SPRING_HOST: backend
+        VITE_SPRING_PORT: "8081"
+        VITE_SPRING_API_PREFIX: /api/web
+        VITE_SPRING_BASE_URL: /api/web
+        VITE_NODEJS_HOST: backend
+        VITE_REQUEST_TIMEOUT_MS: "15000"
+    container_name: totp_frontend
+    restart: always
+    depends_on:
+      - backend
+    ports:
+      - "5374:5374"
+    networks:
+      - totp_net
+
+  mobile_frontend:
+    build:
+      context: ./app_mobile
+      target: web
+    container_name: totp_mobile_frontend
+    restart: always
+    environment:
+      - PUBLIC_HOST=backend
+      - WEB_PORT=5375
+      - SPRING_API_PREFIX=/api/mobile
+    depends_on:
+      - backend
+    ports:
+      - "5375:5375"
+    networks:
+      - totp_net
+
+volumes:
+  mariadb_data:
+  redis_data:
+
+networks:
+  totp_net:
+    driver: bridge

@@ -22,8 +22,9 @@ public class EncryptionUtil {
     private static final int ITERATION_COUNT = 65536;
     private static final int KEY_LENGTH = 256;
 
-    private static final String MASTER_SECRET =
-            "HeThongBaoMat2FA_NTT_2026_TQN";
+    private static final String MASTER_SECRET = System.getenv("TOTP_MASTER_SECRET") != null
+            ? System.getenv("TOTP_MASTER_SECRET")
+            : "Default_Development_Secret_Key_Change_Me_In_Prod";
 
     /**
      * Hàm sinh khóa AES từ Master Password dựa trên PBKDF2

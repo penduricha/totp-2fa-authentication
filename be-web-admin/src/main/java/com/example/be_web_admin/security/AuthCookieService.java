@@ -18,7 +18,7 @@ public class AuthCookieService {
     private final boolean secure;
     private final Set<String> allowedOrigins;
 
-    public AuthCookieService(@Value("${app.security.cookie-secure:false}") boolean secure,
+    public AuthCookieService(@Value("${app.security.cookie-secure:true}") boolean secure,
                              @Value("${app.security.allowed-origins}") String configuredOrigins) {
         this.secure = secure;
         this.allowedOrigins = Arrays.stream(configuredOrigins.split(","))
@@ -28,7 +28,21 @@ public class AuthCookieService {
     }
 
     public boolean isAllowedOrigin(String origin) {
-        return origin != null && allowedOrigins.contains(origin);
+        if (origin == null) return false;
+        if (allowedOrigins.contains(origin)) return true;
+        // Also check without port or with standard local ports if needed
+        for (String allowed : allowedOrigins) {
+            if (origin.equalsIgnoreCase(allowed)) return true;
+            // Allow matching localhost / IP flexibly in dev
+            try {
+                java.net.URI allowedUri = java.net.URI.create(allowed);
+                java.net.URI originUri = java.net.URI.create(origin);
+                if (allowedUri.getHost().equalsIgnoreCase(originUri.getHost())) {
+                    return true;
+                }
+            } catch (Exception ignored) {}
+        }
+        return false;
     }
 
     public ResponseCookie refreshCookie(String token) {

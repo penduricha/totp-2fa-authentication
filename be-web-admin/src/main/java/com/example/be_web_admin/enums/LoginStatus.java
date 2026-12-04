@@ -5,5 +5,6 @@ public enum LoginStatus {
     BAD_CREDENTIALS,
     TOTP_REQUIRED,
     TOTP_INVALID,
-    LOCKED
+    LOCKED,
+    SYSTEM_EXCEPTION
 }

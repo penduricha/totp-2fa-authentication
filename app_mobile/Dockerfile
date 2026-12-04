@@ -38,7 +38,7 @@ HOST_DEFAULT=${PUBLIC_HOST:-10.0.2.2}
 SPRING_HOST=${PUBLIC_HOST:-10.0.2.2}
 NODEJS_HOST=${PUBLIC_HOST:-10.0.2.2}
 SPRING_PROTOCOL=http
-SPRING_PORT=${WEB_PORT:-5375}
+SPRING_PORT=8081
 SPRING_API_PREFIX=${SPRING_API_PREFIX:-/api/mobile}
 NODEJS_PROTOCOL=http
 NODEJS_PORT=${NODEJS_PORT:-3001}
@@ -136,7 +136,7 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    # DNS nội bộ của Docker: phân giải spring-app lúc chạy, nên Nginx vẫn khởi động khi Spring chưa lên
+    # DNS nội bộ của Docker: phân giải backend lúc chạy, nên Nginx vẫn khởi động khi Spring chưa lên
     resolver 127.0.0.11 valid=10s ipv6=off;
 
     gzip on;

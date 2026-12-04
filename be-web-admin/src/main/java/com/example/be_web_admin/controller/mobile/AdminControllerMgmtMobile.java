@@ -305,7 +305,10 @@ public class AdminControllerMgmtMobile {
             }
             case TOTP_INVALID -> {
                 body.put("message", "Mã xác thực không đúng hoặc đã hết hạn.");
-                body.put("data", Map.of("code", "TOTP_INVALID"));
+                Map<String, Object> data = new HashMap<>();
+                data.put("code", "TOTP_INVALID");
+                if (outcome.remainingAttempts() != null) data.put("remainingAttempts", outcome.remainingAttempts());
+                body.put("data", data);
             }
             case LOCKED -> {
                 body.put("message", "Nhập sai mã quá nhiều lần, vui lòng thử lại sau.");

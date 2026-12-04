@@ -59,6 +59,7 @@ public class AdminLoginServiceImpl {
 
     // Inject interface (không inject AdminTokenServiceImpl): đã tạo JWT và lưu access/refresh token vào Redis
     private final AdminTokenService adminTokenService;
+    private final BackupCodeService backupCodeService;
 
     /** Password phase for the Web flow. TOTP-enabled accounts get only an opaque 3-minute challenge. */
     public LoginOutcome startWebLogin(AdminLoginDTO req, String ip) {
@@ -75,6 +76,13 @@ public class AdminLoginServiceImpl {
             retryAfter = recordIpFailure(ip);
             return retryAfter > 0 ? LoginOutcome.locked(retryAfter)
                     : LoginOutcome.of(LoginStatus.BAD_CREDENTIALS);
+        }
+
+        // Check account status - only ACTIVE accounts can log in
+        if (admin.getAccountStatus() != com.example.be_web_admin.enums.AccountStatus.ACTIVE) {
+            auditService.log(admin.getAdminId(), com.example.be_web_admin.enums.AuthEvent.LOGIN_FAIL_PASSWORD, false, ip, null,
+                    "account status: " + admin.getAccountStatus());
+            return LoginOutcome.of(LoginStatus.BAD_CREDENTIALS);
         }
 
         Optional<TotpCredential> enabled = totpCredentialRepository
@@ -118,9 +126,17 @@ public class AdminLoginServiceImpl {
         }
 
         Admin admin = adminRepository.findAdminByAdminId(adminId);
+        // Check account status - only ACTIVE accounts can log in
+        if (admin == null || admin.getAccountStatus() != com.example.be_web_admin.enums.AccountStatus.ACTIVE) {
+            loginChallengeRepository.deleteById(challengeId);
+            auditService.log(adminId, com.example.be_web_admin.enums.AuthEvent.LOGIN_FAIL_PASSWORD, false, ip, userAgent,
+                    "account status: " + (admin != null ? admin.getAccountStatus() : "NOT_FOUND"));
+            return LoginOutcome.of(LoginStatus.BAD_CREDENTIALS);
+        }
+
         Optional<TotpCredential> credential = totpCredentialRepository
                 .findFirstByAdmin_AdminIdAndConfirmedTrueOrderByConfirmedAtDesc(adminId);
-        if (admin == null || credential.isEmpty()) {
+        if (credential.isEmpty()) {
             loginChallengeRepository.deleteById(challengeId);
             return LoginOutcome.of(LoginStatus.BAD_CREDENTIALS);
         }
@@ -140,16 +156,16 @@ public class AdminLoginServiceImpl {
         TotpLoginVerifier.Outcome outcome = totpLoginVerifier.verify(
                 adminId, secretBase32, cred.getPeriodSeconds(), cred.getDigits(),
                 cred.getAlgorithm(), code.trim(), Instant.now());
+
         if (outcome.result() == TotpLoginVerifier.Result.OK) {
-            String consumeKey = "login:challenge:consumed:" + challengeId;
-            Boolean firstCompletion = redis.opsForValue().setIfAbsent(consumeKey, "1", Duration.ofMinutes(3));
-            if (!Boolean.TRUE.equals(firstCompletion)) {
-                return LoginOutcome.withChallenge(LoginStatus.TOTP_INVALID, challengeId);
-            }
+            return processSuccessfulTotpLogin(challengeId, admin, ip, userAgent, outcome.matchedOffset());
+        }
+
+        // Nếu TOTP sai, thử kiểm tra mã dự phòng (Backup Code)
+        if (code.trim().length() == 8 && backupCodeService.verifyAndUseCode(adminId, code.trim())) {
+            auditService.log(adminId, AuthEvent.TOTP_LOGIN_OK, true, ip, userAgent, "web backup code used");
             loginChallengeRepository.deleteById(challengeId);
             redis.delete(failKey);
-            auditService.log(adminId, AuthEvent.TOTP_LOGIN_OK, true, ip, userAgent,
-                    "web challenge offset=" + outcome.matchedOffset());
             return issueTokens(admin);
         }
 
@@ -157,14 +173,29 @@ public class AdminLoginServiceImpl {
         if (count != null && count == 1L) redis.expire(failKey, TOTP_FAIL_WINDOW);
         retryAfter = recordIpFailure(ip);
         auditService.log(adminId, AuthEvent.TOTP_LOGIN_FAILED, false, ip, userAgent,
-                outcome.result() == TotpLoginVerifier.Result.REPLAYED ? "replayed code" : "wrong code");
+                outcome.result() == TotpLoginVerifier.Result.REPLAYED ? "replayed code" : "wrong code or backup code");
+
+        int remaining = (count == null) ? MAX_TOTP_FAILS : (int) Math.max(0, MAX_TOTP_FAILS - count);
         if (count != null && count >= MAX_TOTP_FAILS) {
             redis.expire(failKey, TOTP_FAIL_WINDOW);
             loginChallengeRepository.deleteById(challengeId);
             return LoginOutcome.locked(TOTP_FAIL_WINDOW.toSeconds());
         }
         if (retryAfter > 0) return LoginOutcome.locked(retryAfter);
-        return LoginOutcome.withChallenge(LoginStatus.TOTP_INVALID, challengeId);
+        return LoginOutcome.withChallenge(LoginStatus.TOTP_INVALID, challengeId, remaining);
+    }
+
+    private LoginOutcome processSuccessfulTotpLogin(String challengeId, Admin admin, String ip, String userAgent, int matchedOffset) {
+        String consumeKey = "login:challenge:consumed:" + challengeId;
+        Boolean firstCompletion = redis.opsForValue().setIfAbsent(consumeKey, "1", Duration.ofMinutes(3));
+        if (!Boolean.TRUE.equals(firstCompletion)) {
+            return LoginOutcome.withChallenge(LoginStatus.TOTP_INVALID, challengeId);
+        }
+        loginChallengeRepository.deleteById(challengeId);
+        redis.delete(TOTP_FAIL_KEY + admin.getAdminId());
+        auditService.log(admin.getAdminId(), AuthEvent.TOTP_LOGIN_OK, true, ip, userAgent,
+                "web challenge offset=" + matchedOffset);
+        return issueTokens(admin);
     }
 
     private boolean sameNetwork(String previousIp, String currentIp) {
@@ -191,6 +222,13 @@ public class AdminLoginServiceImpl {
         if (admin == null || !passwordOk) {
             long retryAfter = recordIpFailure(ip);
             return retryAfter > 0 ? LoginOutcome.locked(retryAfter) : LoginOutcome.of(LoginStatus.BAD_CREDENTIALS);
+        }
+
+        // Check account status - only ACTIVE accounts can log in
+        if (admin.getAccountStatus() != com.example.be_web_admin.enums.AccountStatus.ACTIVE) {
+            auditService.log(adminId, com.example.be_web_admin.enums.AuthEvent.LOGIN_FAIL_PASSWORD, false, ip, userAgent,
+                    "account status: " + admin.getAccountStatus());
+            return LoginOutcome.of(LoginStatus.BAD_CREDENTIALS);
         }
 
         // (b) Chỉ credential ĐÃ xác nhận bên mobile mới tính là bật 2FA (pending không tính).
@@ -251,6 +289,8 @@ public class AdminLoginServiceImpl {
         auditService.log(adminId, AuthEvent.TOTP_LOGIN_FAILED, false, ip, userAgent,
                 outcome.result() == TotpLoginVerifier.Result.REPLAYED ? "replayed code" : "wrong code");
 
+        int remaining = (count == null) ? MAX_TOTP_FAILS : (int) Math.max(0, MAX_TOTP_FAILS - count);
+
         // Lần sai thứ MAX_TOTP_FAILS: khóa NGAY (không đợi lần thử thứ MAX + 1) để web khóa form và đếm ngược.
         // Đặt lại TTL đúng 5 phút kể từ lần sai cuối, nên thời gian khóa luôn đủ 5 phút
         // (nếu giữ TTL tính từ lần sai đầu tiên thì có thể chỉ còn vài giây).
@@ -262,7 +302,7 @@ public class AdminLoginServiceImpl {
             return LoginOutcome.locked(ipRetryAfter);
         }
         // INVALID và REPLAYED trả chung một thông báo để không lộ thêm thông tin
-        return LoginOutcome.of(LoginStatus.TOTP_INVALID);
+        return LoginOutcome.withChallenge(LoginStatus.TOTP_INVALID, null, remaining);
     }
 
     private long ipRateLimitRetryAfter(String ip) {

@@ -15,9 +15,10 @@ final class LoginSuccess extends LoginResult {
 
 /// Trường hợp 2: sai Admin Id hoặc mật khẩu (hoặc server từ chối vì lý do khác).
 final class LoginRejected extends LoginResult {
-  const LoginRejected(this.message);
+  const LoginRejected(this.message, {this.remainingAttempts});
 
   final String message;
+  final int? remainingAttempts;
 }
 
 /// Trường hợp 3: mật khẩu đúng nhưng tài khoản đã đăng nhập ở thiết bị khác (HTTP 409).

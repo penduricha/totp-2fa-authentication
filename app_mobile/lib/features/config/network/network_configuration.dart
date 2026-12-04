@@ -51,9 +51,11 @@ class NetworkConfiguration {
   static Duration get receiveTimeout => _seconds('RECEIVE_TIMEOUT_SECONDS', 15);
 
   // ---------- Base URL ----------
-  static String requestSpringBoot() =>
-      '$springProtocol://$springHost:$springPort$apiPrefix';
+  static String requestSpringBoot() {
+    return kIsWeb ? apiPrefix : '$springProtocol://$springHost:$springPort$apiPrefix';
+  }
 
-  static String requestNodeJS() =>
-      '$nodeJsProtocol://$nodeJsHost:$nodeJsPort$nodeJsApiPrefix';
+  static String requestNodeJS() {
+    return kIsWeb ? nodeJsApiPrefix : '$nodeJsProtocol://$nodeJsHost:$nodeJsPort$nodeJsApiPrefix';
+  }
 }

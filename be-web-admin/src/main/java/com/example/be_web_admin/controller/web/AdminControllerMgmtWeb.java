@@ -28,17 +28,29 @@ public class AdminControllerMgmtWeb {
 
     private final AdminLoginServiceImpl adminLoginService;
     private final AuthCookieService authCookieService;
-
-    @Autowired
-    private AdminJwtTokenProvider adminJwtTokenProvider;
+    private final com.example.be_web_admin.service.jpa.impl.BackupCodeService backupCodeService;
+    private final AdminJwtTokenProvider adminJwtTokenProvider;
 
 
     public AdminControllerMgmtWeb(AdminServiceImpl adminService, AdminTokenServiceImpl adminTokenService,
-                                  AdminLoginServiceImpl adminLoginService, AuthCookieService authCookieService) {
+                                  AdminLoginServiceImpl adminLoginService, AuthCookieService authCookieService,
+                                  com.example.be_web_admin.service.jpa.impl.BackupCodeService backupCodeService,
+                                  AdminJwtTokenProvider adminJwtTokenProvider) {
         this.adminService = adminService;
         this.adminTokenService = adminTokenService;
         this.adminLoginService = adminLoginService;
         this.authCookieService = authCookieService;
+        this.backupCodeService = backupCodeService;
+        this.adminJwtTokenProvider = adminJwtTokenProvider;
+    }
+
+    @PostMapping("/2fa/backup-codes/generate")
+    public ResponseEntity<?> generateBackupCodes(@RequestParam Long adminId, Authentication authentication) {
+        if (!isOwnAccount(adminId, authentication)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("success", false, "message", "Forbidden"));
+        }
+        java.util.List<String> codes = backupCodeService.generateNewCodes(adminId);
+        return ResponseEntity.ok(Map.of("success", true, "data", codes));
     }
 
     //    {
@@ -97,12 +109,15 @@ public class AdminControllerMgmtWeb {
             @RequestHeader(value = "Authorization", required = false) String authorization,
             @CookieValue(name = AuthCookieService.REFRESH_COOKIE, required = false) String refreshToken,
             @RequestHeader(value = "Origin", required = false) String origin,
+            @RequestHeader(value = "Referer", required = false) String referer,
+            HttpServletRequest request,
             Authentication authentication) {
         String accessToken = bearerToken(authorization);
         Long authenticatedAdminId = Long.valueOf(authentication.getName());
 
         // Cookie-authenticated state changes require a same-origin trusted browser request.
-        if (!authCookieService.isAllowedOrigin(origin)
+        String effectiveOrigin = resolveOrigin(origin, referer, request);
+        if (!authCookieService.isAllowedOrigin(effectiveOrigin)
                 || accessToken == null || refreshToken == null
                 || !adminJwtTokenProvider.validateRefreshToken(refreshToken)
                 || !authenticatedAdminId.equals(adminJwtTokenProvider.getAdminIdFromToken(refreshToken))
@@ -175,8 +190,14 @@ public class AdminControllerMgmtWeb {
     @PostMapping("/auth/login/auto/refresh-token")
     public ResponseEntity<?> loginAdminAutoBySendRefreshToken(
             @CookieValue(name = AuthCookieService.REFRESH_COOKIE, required = false) String refreshToken,
-            @RequestHeader(value = "Origin", required = false) String origin) {
-        if (!authCookieService.isAllowedOrigin(origin)
+            @RequestHeader(value = "Origin", required = false) String origin,
+            @RequestHeader(value = "Referer", required = false) String referer,
+            HttpServletRequest request) {
+        // Browsers don't send Origin header for same-origin requests.
+        // Fall back to Referer or Host to determine the origin.
+        String effectiveOrigin = resolveOrigin(origin, referer, request);
+
+        if (!authCookieService.isAllowedOrigin(effectiveOrigin)
                 || refreshToken == null
                 || !adminJwtTokenProvider.validateRefreshToken(refreshToken)
                 || !adminTokenService.findAdminRefreshTokenByJwtToken(refreshToken)) {
@@ -313,9 +334,11 @@ public class AdminControllerMgmtWeb {
             case TOTP_INVALID -> {
                 body.put("success", false);
                 body.put("message", "Mã xác thực không đúng hoặc đã hết hạn.");
-                body.put("data", outcome.challengeId() == null
-                        ? Map.of("code", "TOTP_INVALID")
-                        : Map.of("code", "TOTP_INVALID", "challengeId", outcome.challengeId()));
+                Map<String, Object> data = new HashMap<>();
+                data.put("code", "TOTP_INVALID");
+                if (outcome.challengeId() != null) data.put("challengeId", outcome.challengeId());
+                if (outcome.remainingAttempts() != null) data.put("remainingAttempts", outcome.remainingAttempts());
+                body.put("data", data);
             }
             case LOCKED -> {
                 body.put("success", false);
@@ -329,5 +352,35 @@ public class AdminControllerMgmtWeb {
             }
         }
         return body;
+    }
+
+    /**
+     * Resolve the effective origin for same-origin requests where browsers don't send the Origin header.
+     * Falls back to Referer header, then Host header.
+     */
+    private String resolveOrigin(String origin, String referer, HttpServletRequest request) {
+        if (origin != null && !origin.isBlank()) {
+            return origin;
+        }
+        if (referer != null && !referer.isBlank()) {
+            try {
+                java.net.URI uri = new java.net.URI(referer);
+                String scheme = uri.getScheme();
+                String authority = uri.getAuthority();
+                if (scheme != null && authority != null) {
+                    return scheme + "://" + authority;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        String host = request.getHeader("Host");
+        if (host != null && !host.isBlank()) {
+            String scheme = request.getScheme();
+            if (!host.contains("://")) {
+                return scheme + "://" + host;
+            }
+            return host;
+        }
+        return "http://localhost:5374";
     }
 }

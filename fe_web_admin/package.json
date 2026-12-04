@@ -18,10 +18,10 @@
   },
   "devDependencies": {
     "@canvasjs/vue-charts": "^1.0.4",
-    "@vitejs/plugin-vue": "^6.0.11",
+    "@vitejs/plugin-vue": "^5.0.0",
     "sass-embedded": "^1.89.2",
-    "vite": "^8.4.0",
-    "vite-plugin-vue-devtools": "^8.2.1",
+    "vite": "^5.0.0",
+    "vite-plugin-vue-devtools": "^7.0.0",
     "vuetify": "^3.8.9"
   }
 }

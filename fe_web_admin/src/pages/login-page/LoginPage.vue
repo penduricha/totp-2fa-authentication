@@ -5,6 +5,7 @@ import RouterMgmt from "@/router/RouterMgmt.js";
 import ButtonRed from "@/components/button/button_red/ButtonRed.vue";
 
 import { LoginLockManager } from "@/local_storage/LoginLockManager.js";
+import AdminStorage from "@/local_storage/AdminStorage.js";
 import {AdminAccount} from "@/model/AdminAccount.js";
 import AdminRepository, {REQUEST_STATUS} from "@/repository/AdminRepository.js";
 import Footer from "@/components/footer/Footer.vue";

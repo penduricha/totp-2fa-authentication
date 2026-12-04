@@ -55,8 +55,15 @@ class LoginService {
     }
 
     // Trường hợp 2a: mật khẩu đúng nhưng tài khoản đã bật 2FA mà mã không qua.
+    final data = body['data'];
     final twoFaMessage = _twoFaMessage(body);
-    if (twoFaMessage != null) return LoginRejected(twoFaMessage);
+    if (twoFaMessage != null) {
+      int? remaining;
+      if (data is Map<String, dynamic> && data['remainingAttempts'] is num) {
+        remaining = (data['remainingAttempts'] as num).toInt();
+      }
+      return LoginRejected(twoFaMessage, remainingAttempts: remaining);
+    }
 
     // Trường hợp 2: sai Admin Id / mật khẩu hoặc server từ chối.
     return LoginRejected(_readString(body['message']) ?? _defaultRejectedMessage);

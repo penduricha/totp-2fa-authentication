@@ -34,9 +34,10 @@ public class TotpLoginVerifier {
 
     private static final int PAST_STEPS = 1;
     private static final int FUTURE_STEPS = 1;
+    private static final int MAX_ATTEMPTS = 5;
+    private static final Duration ATTEMPT_COOLDOWN = Duration.ofMinutes(5);
 
     private final StringRedisTemplate redis;
-    private final Map<Long, Integer> attemptCounts = new java.util.concurrent.ConcurrentHashMap<>();
 
     public TotpLoginVerifier(StringRedisTemplate redis) {
         this.redis = redis;
@@ -49,14 +50,7 @@ public class TotpLoginVerifier {
     public Outcome verify(long adminId, String secretBase32, int periodSeconds, int digits,
                           String algorithm, String code, Instant now) {
 
-        // Rate limiting check
-        Integer attempts = attemptCounts.getOrDefault(adminId, 0);
-        if (attempts >= 5) {
-            return Outcome.invalid();
-        }
-
         if (code == null || !code.matches("\\d{" + digits + "}")) {
-            attemptCounts.put(adminId, attempts + 1);
             return Outcome.invalid();
         }
 
@@ -78,12 +72,8 @@ public class TotpLoginVerifier {
         }
 
         if (matchedStep < 0) {
-            attemptCounts.put(adminId, attempts + 1);
             return Outcome.invalid();
         }
-
-        // Reset attempts on success
-        attemptCounts.remove(adminId);
 
         // Chống replay: mỗi (admin, chu kỳ) chỉ dùng 1 lần. setIfAbsent là thao tác nguyên tử trên Redis.
         String redisKey = "totp:used:" + adminId + ":" + matchedStep;

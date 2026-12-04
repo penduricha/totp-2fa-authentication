@@ -126,6 +126,7 @@ public class DataInitializer {
         admin.setIdCard(idCard);
         admin.setAddress(address);
         admin.setDateOfBirthAdmin(dateOfBirth);
+        admin.setAccountStatus(com.example.be_web_admin.enums.AccountStatus.ACTIVE);
 
         course.getAdmins().add(admin);
         admin.setCourse(course);

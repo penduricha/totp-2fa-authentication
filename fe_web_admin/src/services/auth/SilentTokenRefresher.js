@@ -155,6 +155,7 @@ class SilentTokenRefresher {
     }
 
     const outcome = await this.inflight
+    console.log('Refresh outcome:', outcome);
     if (outcome === REFRESH_OUTCOME.REJECTED && expireOnReject) this.expire()
     return outcome === REFRESH_OUTCOME.OK
   }
