@@ -1,0 +1,209 @@
+================================================================================
+           GHI CHÚ CHI TIẾT VỀ NGHỆP VỤ & GIẢI THUẬT AN TOÀN THÔNG TIN TOTP 2FA
+================================================================================
+Dự án: TOTP 2FA Authentication
+Hệ thống: Spring Boot 3 + MariaDB + Redis + Vue 3 (Web Admin) + Flutter (App Mobile)
+Tài liệu tham khảo chuẩn: RFC 6238 (TOTP), RFC 4226 (HOTP), RFC 4648 (Base32), RFC 5869 (HKDF)
+
+--------------------------------------------------------------------------------
+1. TỔNG QUAN NGUYÊN LÝ THUẬT TOÁN TOTP (RFC 6238)
+--------------------------------------------------------------------------------
+TOTP (Time-based One-Time Password) là thuật toán sinh mã xác thực dùng một lần
+dựa trên THỜI GIAN, mở rộng từ thuật toán HOTP (RFC 4226):
+  - HOTP: Sử dụng một BỘ ĐẾM (Counter) tăng dần sau mỗi lần dùng.
+  - TOTP: Thay bộ đếm ngẫu nhiên bằng SỐ BƯỚC THỜI GIAN (Time Step) tính từ
+    mốc Unix Epoch (00:00:00 UTC 01/01/1970).
+
+Công thức tính TOTP:
+    T = floor( (UnixTimestamp - T0) / X )
+    TOTP = Truncate( HMAC-SHA256(SecretKey, T) ) mod 10^d
+
+Trong đó:
+  - SecretKey : Khóa bí mật dùng chung (Shared Secret), 20 bytes giải mã từ Base32.
+  - T0        : Mốc thời gian bắt đầu, T0 = 0.
+  - X (period): Độ dài một chu kỳ thời gian (mặc định 30 giây; có thể chọn 15, 30, 45, 60s).
+  - T         : Bộ đếm thời gian (Counter).
+  - d (digits): Số chữ số của mã OTP, d = 6.
+
+--------------------------------------------------------------------------------
+1.1. CHUYÊN SÂU GIẢI THUẬT HMAC-SHA256 TRONG HỆ THỐNG
+--------------------------------------------------------------------------------
+A. Định nghĩa & Công thức cấu trúc HMAC (RFC 2104):
+   HMAC (Hash-based Message Authentication Code) là cơ chế tạo Mã xác thực
+   thông điệp dựa trên hàm băm mật mã SHA-256 kết hợp với Khóa bí mật (SecretKey).
+
+   Công thức HMAC chuẩn toán học:
+       HMAC(K, M) = SHA-256( (K' ⊕ opad) || SHA-256( (K' ⊕ ipad) || M ) )
+
+   Trong đó:
+     - K       : SecretKey (20 bytes từ Base32). K' là K được pad thêm byte 0x00 cho đủ 64 bytes (kích thước Block của SHA-256).
+     - M       : Message, trong TOTP chính là mảng 8-byte Big-Endian đại diện cho Counter T.
+     - ipad    : Byte Inner Pad (0x36) lặp lại 64 lần.
+     - opad    : Byte Outer Pad (0x5C) lặp lại 64 lần.
+     - ⊕       : Phép toán XOR trên từng bit.
+     - ||      : Phép nối chuỗi mảng byte (concatenation).
+
+B. Tại sao chọn HMAC-SHA256 thay vì Hash thông thường hay HMAC-SHA1?
+   1. Chống Length Extension Attack (Tấn công mở rộng độ dài):
+      Nếu chỉ băm dạng Hash(K || M) đơn thuần, các hàm băm Merkle-Damgård bị lỗ hổng
+      cho phép kẻ tấn công tính được Hash(K || M || M') mà không cần biết K.
+      Cấu trúc băm 2 vòng lồng nhau (Nested Hashing với ipad/opad) của HMAC vô hiệu
+      hoàn toàn loại tấn công này.
+   2. Nâng cao độ an toàn mật mã so với HMAC-SHA1:
+      Chuẩn RFC 6238 cũ trước đây dùng SHA-1 (trả về 160 bits / 20 bytes). Tuy nhiên
+      SHA-1 hiện tại đã bị coi là yếu về mặt mật mã học (nguy cơ va chạm Hash collision).
+      Dự án chọn HMAC-SHA256 (trả về 256 bits / 32 bytes) đáp ứng tiêu chuẩn an toàn
+      mật mã hiện đại của NIST / OWASP.
+
+C. Ứng dụng HMAC-SHA256 trong dự án:
+   1. Sinh mã TOTP 6 số (Java Backend & Flutter Mobile):
+      Băm SecretKey + Counter T ra 32 bytes hash -> Dynamic Truncation lấy 4 bytes -> Modulo 10^6.
+   2. Dẫn xuất khóa HKDF-SHA256 (RFC 5869) trong CryptoService:
+      Dùng HMAC-SHA256 biến đổi Master Key (`TOTP_MASTER_KEY_V2`) + random Salt 16 bytes
+      thành khóa AES-256 (32 bytes) mã hóa Secret Key trong CSDL.
+
+--------------------------------------------------------------------------------
+2. QUY TRÌNH KHỞI TẠO SECRET KEY BAN ĐẦU (GIAI ĐOẠN 1 - ENROLLMENT START)
+--------------------------------------------------------------------------------
+Khi Admin bấm mở popup "Kích hoạt 2FA" trên Vue Web (`POST /api/web/admin/2fa/enrollment`):
+
+A. Sinh Secret Key:
+   - Backend gọi `CryptoService.generateSecretKey()`.
+   - Sinh 20 bytes ngẫu nhiên chuẩn an toàn mật mã (`java.security.SecureRandom`).
+   - Mã hóa 20 bytes ngẫu nhiên thành chuỗi Base32 RFC 4648 dài 32 ký tự (chỉ gồm A-Z và 2-7, không padding `=`).
+
+B. Mã hóa an toàn Secret Key trước khi lưu tạm (AES-256-GCM + HKDF-SHA256):
+   - Không lưu Secret Key dạng plain-text.
+   - Master Key: Đọc từ biến môi trường `TOTP_MASTER_KEY_V2` (Base64 >= 32 bytes).
+   - Dẫn xuất khóa (HKDF - RFC 5869): Mỗi lần mã hóa, sinh 16 bytes `salt` ngẫu nhiên. Dùng HKDF-SHA256 kết hợp (`TOTP_MASTER_KEY_V2`, `salt`) để tạo khóa AES 256-bit riêng cho từng bản ghi.
+   - IV ngẫu nhiên: Sinh 12 bytes `IV`.
+   - AAD (Additional Authenticated Data): Tạo chuỗi AAD = "totp:{adminId}:v{keyVersion}". Nhờ AAD, nếu kẻ tấn công copy dữ liệu mã hóa của Admin A sang Admin B, quá trình giải mã sẽ thất bại (AEADBadTagException).
+   - Thuật toán mã hóa: `AES/GCM/NoPadding` với Tag dài 128 bit.
+
+C. Lưu giữ tạm thời trên Redis (EnrollSession):
+   - Đóng gói dữ liệu thành blob `salt | iv | cipher` dạng Base64.
+   - Lưu vào Redis key `enroll_session:{adminId}` với TTL 5 phút.
+   - Trả Secret Key thô (chuỗi Base32 32 ký tự) về duy nhất MỘT LẦN cho Vue Web để hiển thị cho Admin. Server KHÔNG lưu secret thô trong CSDL.
+
+--------------------------------------------------------------------------------
+3. QUY TRÌNH KÍCH HOẠT VÀ LƯU CSDL MARIADB (GIAI ĐOẠN 2 - ENROLLMENT ACTIVATE)
+--------------------------------------------------------------------------------
+Khi Admin chọn chu kỳ (ví dụ: 30s) và bấm "Kích hoạt" trên Vue Web (`POST /api/web/admin/2fa/enrollment/activate`):
+
+A. Kiểm tra & Lưu MariaDB:
+   - Backend lấy `EnrollSession` từ Redis, giải mã blob Base64 ra `salt`, `iv`, `cipher`, `keyVersion`.
+   - Mở Transaction MariaDB: Ghi bản ghi mới vào bảng `ntt_totp_credentials`:
+     * `admin_id`: ID của Admin.
+     * `kdf_salt`: 16 bytes.
+     * `iv`: 12 bytes.
+     * `secret_cipher`: Varbinary (ciphertext + auth tag GCM).
+     * `key_version`: Phiên bản khóa Master key.
+     * `algorithm`: "HmacSHA256".
+     * `digits`: 6.
+     * `period_seconds`: 30 (hoặc 15/45/60 tùy chọn).
+     * `confirmed`: false (CHƯA XÁC NHẬN).
+   - Lưu ý quan trọng: Cột `totp_enabled` trong bảng `ntt_admin` lúc này VẪN LÀ FALSE. 2FA chưa chính thức bật!
+
+B. Chuyển trạng thái & Xóa Redis:
+   - Xóa `EnrollSession` trên Redis.
+   - Reset bộ đếm thử nghiệm sai.
+   - Đặt thời gian chờ xác nhận (Confirm Window) tối đa 10 phút.
+   - Phát sự kiện Pub/Sub Redis (`TwoFaEventService`) báo tin "PENDING" để mọi tab Vue Web của Admin tự chuyển sang trạng thái "Đang chờ xác nhận".
+
+--------------------------------------------------------------------------------
+4. THUẬT TOÁN TẠO SINH MÃ TOTP TRÊN APP MOBILE (FLUTTER AUTHENTICATOR)
+--------------------------------------------------------------------------------
+Admin nhập thủ công chuỗi Secret Key (Base32 32 ký tự) vào App Mobile:
+
+A. Lấy thông số cấu hình từ Backend:
+   - App Mobile gọi `GET /api/mobile/admin/2fa/enrollment/pending`.
+   - Backend trả về `algorithm` ("HmacSHA256"), `digits` (6), `periodSeconds` (30).
+   - LƯU Ý BẢO MẬT: Server KHÔNG gửi Secret Key cho App Mobile. Secret Key chỉ do Admin nhập từ màn hình Web.
+
+B. Giải thuật tự sinh mã TOTP hoàn toàn OFFLINE trên App Mobile (RFC 6238):
+   - Bước 1 (Decode Base32): Giải mã `secretKey` Base32 -> mảng byte `K` (20 bytes).
+   - Bước 2 (Tính Time Step T):
+     * `unixSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000` (dùng UTC, không phụ thuộc múi giờ).
+     * `counter T = unixSeconds ~/ periodSeconds`.
+   - Bước 3 (Chuyển Counter sang 8 bytes Big-Endian):
+     * Tạo mảng 8 bytes, ghi 32-bit cao ở index 0..3 và 32-bit thấp ở index 4..7.
+   - Bước 4 (Tính HMAC-SHA256):
+     * `hash = Hmac(sha256, K).convert(counterBytes).bytes` (kết quả 32 bytes).
+   - Bước 5 (Dynamic Truncation - Rút gọn động):
+     * `offset = hash.last & 0x0F` (lấy 4 bit thấp của byte cuối cùng, giá trị từ 0..15).
+     * `binary = ((hash[offset] & 0x7F) << 24) | ((hash[offset+1] & 0xFF) << 16) | ((hash[offset+2] & 0xFF) << 8) | (hash[offset+3] & 0xFF)`.
+     * Phép `& 0x7F` xóa bit MSB để đảm bảo số nguyên 31-bit không âm.
+   - Bước 6 (Lấy 6 chữ số):
+     * `otpCode = (binary % 10^6).toString().padLeft(6, '0')`.
+     * Ví dụ: `4821` -> `"004821"`.
+
+--------------------------------------------------------------------------------
+5. XÁC NHẬN 2FA LẦN ĐẦU (GIAI ĐOẠN 3 - ENROLLMENT CONFIRM)
+--------------------------------------------------------------------------------
+Admin nhìn mã 6 số trên App Mobile và bấm "Xác nhận" (`POST /api/mobile/admin/2fa/enrollment/confirm`):
+
+A. Kiểm tra Rate Limit & Giải mã Backend:
+   - Tăng bộ đếm nguyên tử trong Redis `enroll_confirm_attempts:{adminId}`.
+   - Nếu số lần nhập sai vượt quá 5 lần (`confirmMaxAttempts`): Backend tự động XÓA bản ghi `ntt_totp_credentials` chưa xác nhận trong MariaDB, hủy bỏ quá trình cài đặt, phát sự kiện "NOT_ENABLED" về Web Vue và ném `TooManyAttemptsException`.
+   - Nếu chưa vượt quá 5 lần: Backend đọc `ntt_totp_credentials` từ MariaDB, dùng `CryptoService.decrypt()` giải mã ciphertext bằng Master Key + Salt + IV + AAD để tái tạo Secret Key dạng Base32 thô.
+
+B. So sánh mã TOTP (`TotpVerifier.verify`):
+   - Chuẩn bị Cửa sổ lệch đồng hồ (Clock Skew Window) = ±1 chu kỳ (bù trễ mạng / lệch giờ thiết bị).
+   - Duyệt các offset `i` từ -1 đến +1 (tương ứng chu kỳ N-1, N, N+1):
+     * Sinh mã dự kiến `expected = generate(key, counter + i, 6, "HmacSHA256")`.
+     * So sánh hằng số thời gian (Constant-time Comparison):
+       `MessageDigest.isEqual(expected.getBytes(), code.getBytes())`
+       -> Chống tấn công kênh phụ (Timing Attack) không thoát sớm khi phát hiện ký tự sai.
+
+C. Hoàn tất Kích hoạt (Commit Transaction):
+   - Nếu mã khớp:
+     * Cập nhật `ntt_totp_credentials`: `confirmed = true`, `confirmed_at = now()`.
+     * Cập nhật `ntt_admin`: `totp_enabled = true`.
+     * Xóa bộ đếm nhập sai trên Redis.
+     * Bắn sự kiện Pub/Sub Redis (`TwoFaEventService.ENABLED`): Mọi tab Vue Web lập tức tự động chuyển sang giao diện "Đã kích hoạt 2FA" theo thời gian thực (Real-time update) mà không cần reload trang.
+
+--------------------------------------------------------------------------------
+6. QUY TRÌNH ĐĂNG NHẬP 2 BƯỚC & KIỂM TRA TRÊN VUE WEB / REDIS
+--------------------------------------------------------------------------------
+Khi 2FA đã được bật, quá trình đăng nhập diễn ra qua 2 bước nghiêm ngặt:
+
+BƯỚC 1: XÁC THỰC MẬT KHẨU BAN ĐẦU
+- Vue Web gửi `POST /api/web/admin/auth/login` (`adminId`, `password`).
+- Backend kiểm tra mật khẩu BCrypt trong MariaDB.
+- Nếu mật khẩu ĐÚNG và Admin đã bật 2FA (`totp_enabled == true`):
+  * Backend KHÔNG cấp JWT Token hay Cookie ngay.
+  * Sinh `challengeId` ngẫu nhiên (UUID).
+  * Lưu vào Redis key `login_challenge:{challengeId}` với TTL 3 phút: chứa `adminId`, `ipAddress`, `attemptsCount = 0`.
+  * Trả về JSON: `{ "requireTotp": true, "challengeId": "..." }`.
+
+BƯỚC 2: XÁC THỰC MÃ TOTP 6 SỐ
+- Vue Web hiển thị modal yêu cầu nhập mã TOTP.
+- Web gửi `POST /api/web/admin/auth/login/totp` (`challengeId`, `totpCode`).
+- Backend kiểm tra `LoginChallenge` từ Redis:
+  * Kiểm tra IP gửi request có trùng với IP ở Bước 1 hay không (Chống mạo danh IP).
+  * Tăng số lần thử sai `attemptsCount`. Nếu sai quá 5 lần -> Khóa Challenge, ném lỗi `LOCKED`.
+- Giải mã Secret Key từ MariaDB bằng `CryptoService`.
+- Kiểm tra mã TOTP qua `TotpLoginVerifier`:
+  * Duyệt offset từ -1 đến +1. Tính toán `matchedStep` (chu kỳ khớp).
+  * CHỐNG PHÁT LẠI (Anti-Replay Protection via Redis):
+    Thực hiện thao tác nguyên tử `setIfAbsent` trên Redis key:
+    `totp:used:{adminId}:{matchedStep}` = "1"
+    TTL = `(PAST_STEPS + FUTURE_STEPS + 1) * periodSeconds + 5` (khoảng 95 giây).
+    + Nếu key CHƯA tồn tại: Đánh dấu thành công `Result.OK`.
+    + Nếu key ĐÃ tồn tại (mã đã được dùng trong chu kỳ này): Trả về `Result.REPLAYED` -> Từ chối đăng nhập.
+- Khi xác thực TOTP thành công (`Result.OK`):
+  * Cấp Access Token (JWT) trong JSON body (chỉ lưu trong JS memory của Vue).
+  * Cấp Refresh Token trong Cookie `HttpOnly; SameSite=Strict; Path=/api/web/admin/auth`.
+  * Xóa `LoginChallenge` khỏi Redis.
+  * Ghi nhật ký Audit Log (`ntt_auth_audit_log`) sự kiện `LOGIN_SUCCESS_2FA`.
+
+--------------------------------------------------------------------------------
+7. TỔNG KẾT ĐẶC DIỂM BẢO MẬT HỆ THỐNG (SECURITY HIGHLIGHTS)
+--------------------------------------------------------------------------------
+1. Mã hóa đa lớp (Encryption-at-rest): Secret Key được mã hóa AES-256-GCM với khóa dẫn xuất HKDF-SHA256 độc lập cho từng admin, chống sao chép ciphertext nhờ AAD `totp:{adminId}:v{keyVersion}`.
+2. Không lộ Secret thô: Server không lưu secret thô trong CSDL và không bao giờ gửi secret sang App Mobile qua API.
+3. Chống Timing Attack: Sử dụng `MessageDigest.isEqual` để so sánh chuỗi thời gian hằng số.
+4. Chống Replay Attack: Đánh dấu nguyên tử `totp:used:{adminId}:{matchedStep}` trên Redis để triệt tiêu việc dùng lại mã 6 số trong cùng chu kỳ.
+5. Rate Limiting & Isolation: Giới hạn 5 lần thử sai cho cả xác nhận enrollment và đăng nhập. Kiểm tra mật khẩu BCrypt thành công trước mới đếm lần sai TOTP -> Ngăn kẻ tấn công cố tình làm khóa tài khoản của Admin khác.
+6. Xoay khóa dễ dàng (Key Rotation): Hỗ trợ `keyVersion` trong `CryptoProperties` cho phép nâng cấp Master Key mà không làm gián đoạn hệ thống.
+================================================================================

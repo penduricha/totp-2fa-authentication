@@ -1,5 +1,7 @@
 # 🔐 TOTP 2FA Authentication
 
+[**English Version**](README_EN.md) | **Tiếng Việt**
+
 Hệ thống đăng nhập quản trị viên có **xác thực 2 lớp bằng mã TOTP** (mã 6 số đổi theo thời gian, như Google Authenticator), chạy hoàn toàn bằng **Docker**.
 
 | Thành phần | Vai trò | Công nghệ |
@@ -12,8 +14,12 @@ Hệ thống đăng nhập quản trị viên có **xác thực 2 lớp bằng m
 
 1. [Kiến trúc và các cổng](#-kiến-trúc-và-các-cổng)
 2. [Luồng đăng nhập và kích hoạt 2FA](#-luồng-đăng-nhập-và-kích-hoạt-2fa)
-3. [Yêu cầu trên Windows 10](#-yêu-cầu-trên-windows-10)
-4. [Cài đặt nhanh (5 bước)](#-cài-đặt-nhanh-5-bước)
+3. [Yêu cầu hệ thống và Cài đặt Docker](#-yêu-cầu-hệ-thống-và-cài-đặt-docker)
+   - [Trên Windows 10](#trên-windows-10)
+   - [Hướng dẫn cài đặt Docker trên Linux hoặc WSL 2 (bao gồm phân quyền user)](#hướng-dẫn-cài-đặt-docker-trên-linux-hoặc-wsl-2-bao-gồm-phân-quyền-user)
+4. [Clone Repository và Chạy Container qua Script](#-clone-repository-và-chạy-container-qua-script)
+   - [Chạy bằng Bash Script (`./build-containers.sh`) trên Linux/WSL/macOS](#chạy-bằng-bash-script-build-containerssh-trên-linuxwslmacos)
+   - [Chạy trên Windows (`.bat` / `.ps1`)](#chạy-trên-windows-bat--ps1)
 5. [Bảng lệnh của script](#-bảng-lệnh-của-script)
 6. [Dùng thử 2FA từng bước](#-dùng-thử-2fa-từng-bước)
 7. [Android emulator và truy cập từ máy khác](#-android-emulator-và-truy-cập-từ-máy-khác)
@@ -132,7 +138,11 @@ sequenceDiagram
 
 ---
 
-## 🪟 Yêu cầu trên Windows 10
+---
+
+## 💻 Yêu cầu hệ thống và Cài đặt Docker
+
+### Trên Windows 10
 
 | Cần có | Chi tiết |
 |---|---|
@@ -150,9 +160,108 @@ docker compose version
 git --version
 ```
 
+### Hướng dẫn cài đặt Docker trên Linux hoặc WSL 2 (bao gồm phân quyền user)
+
+Áp dụng cho hệ điều hành **Ubuntu / Debian / WSL 2 (Ubuntu/Debian mode)**:
+
+#### 1. Cài đặt Docker và Docker Compose v2
+
+```bash
+# Cập nhật danh sách gói và cài đặt docker, docker compose plugin, git
+sudo apt update
+sudo apt install -y docker.io docker-compose-v2 git
+```
+
+*(Hoặc sử dụng script cài đặt tự động chính thức từ Docker: `curl -fsSL https://get.docker.com | sh`)*
+
+#### 2. Bật và khởi động dịch vụ Docker
+
+- **Trên Linux tiêu chuẩn (Systemd):**
+  ```bash
+  sudo systemctl enable --now docker
+  ```
+- **Trên WSL 2 (nếu dịch vụ docker chưa tự bật):**
+  ```bash
+  sudo service docker start
+  ```
+
+#### 3. Thêm User vào nhóm `docker` (chạy Docker không cần `sudo`)
+
+Mặc định chỉ tài khoản `root` hoặc user có quyền `sudo` mới chạy được lệnh `docker`. Thêm user hiện tại vào group `docker`:
+
+```bash
+sudo usermod -aG docker $USER
+```
+
+> ⚠️ **LƯU Ý QUAN TRỌNG:**
+> Sau khi chạy lệnh `usermod`, bạn cần **đăng xuất và đăng nhập lại** (hoặc chạy lệnh `newgrp docker`) để phân quyền group mới có hiệu lực trong phiên làm việc terminal hiện tại.
+
+#### 4. Kiểm tra phân quyền và phiên bản Docker
+
+```bash
+docker --version
+docker compose version
+docker info
+```
+Nếu `docker info` hiển thị thông tin hệ thống mà **không yêu cầu `sudo`** hay báo lỗi `Permission denied`, hệ thống của bạn đã sẵn sàng!
+
 ---
 
-## 🚀 Cài đặt nhanh (5 bước)
+## 🚀 Clone Repository và Chạy Container qua Script
+
+### Chạy bằng Bash Script (`./build-containers.sh`) trên Linux/WSL/macOS
+
+#### Bước 1: Clone dự án về máy
+```bash
+git clone https://github.com/penduricha/totp-2fa-authentication.git
+cd totp-2fa-authentication
+```
+
+#### Bước 2: Cấp quyền thực thi cho script bash
+```bash
+chmod +x build-containers.sh
+```
+
+#### Bước 3: Khởi tạo file cấu hình `.env`
+Tạo file `be-web-admin/.env` chứa các secrets ngẫu nhiên an toàn (`MARIADB_PASSWORD`, `REDIS_PASSWORD`, `TOTP_MASTER_KEY_V2`, `JWT_SECRET_BASE64`):
+```bash
+./build-containers.sh init
+```
+
+#### Bước 4: Build và khởi động cả 5 Container
+```bash
+./build-containers.sh up
+```
+Lệnh này sẽ tự động khởi tạo mạng Docker `totp-net`, kiểm tra các cổng (8081, 5374, 5375, 3307, 6380), build image và khởi động cả 5 container: `mariadb`, `redis`, `spring-app`, `vue-web`, `flutter-web`.
+
+*(Hoặc nếu bạn muốn dùng lệnh Docker Compose tiêu chuẩn từ thư mục gốc):*
+```bash
+docker compose up -d --build
+```
+
+#### Bước 5: Các lệnh quản lý container cơ bản (theo `run.txt`)
+- **Xem trạng thái các container trong mạng `totp-net`:**
+  ```bash
+  ./build-containers.sh ps
+  ```
+- **Xem log Spring Boot (Backend):**
+  ```bash
+  ./build-containers.sh logs
+  # Hoặc xem log của container cụ thể (ví dụ: vue-web):
+  ./build-containers.sh logs vue-web
+  ```
+- **Dừng các container (giữ lại dữ liệu MariaDB & Redis):**
+  ```bash
+  ./build-containers.sh down
+  ```
+- **Dừng và xóa sạch dữ liệu DB, Redis & Docker Network:**
+  ```bash
+  ./build-containers.sh clean
+  ```
+
+---
+
+### Chạy trên Windows (`.bat` / `.ps1`)
 
 **Bước 1. Clone** (luôn nằm ngoài thư mục cần quyền Admin, ví dụ `C:\dev`):
 
@@ -163,24 +272,20 @@ cd totp-2fa-authentication
 
 **Bước 2. Mở Docker Desktop** và đợi đến khi báo *Engine running*.
 
-**Bước 3. Tạo file cấu hình** `be-web-admin\.env` (chứa mật khẩu và khóa, không commit). Lệnh này tự sinh mật khẩu DB/Redis cùng khóa TOTP/JWT ngẫu nhiên:
+**Bước 3. Tạo file cấu hình** `be-web-admin\.env` (chứa mật khẩu và khóa, không commit):
 
 ```powershell
 .\build-containers.bat init
 ```
 
-Linux/macOS: `./build-containers.sh init`. Cả hai lệnh chỉ tạo file `.env` mới, không ghi đè cấu hình/volume hiện có. Lệnh `up` kiểm tra trước rằng password không còn là placeholder và JWT/TOTP key là Base64 chuẩn dài ít nhất 32 byte.
-
-> Có thể tham khảo `be-web-admin\.env.example`, nhưng đây chỉ là mẫu; không chạy stack cho đến khi mọi `change-me-...` được thay bằng secrets ngẫu nhiên hợp lệ.
+Linux/macOS: `./build-containers.sh init`. Cả hai lệnh chỉ tạo file `.env` mới, không ghi đè cấu hình/volume hiện có.
 
 **Bước 4. Kiểm tra máy rồi chạy:**
 
 ```powershell
-.\build-containers.bat doctor     # kiểm tra Docker, .env, 5 cổng, xuống dòng
+.\build-containers.bat doctor     # kiểm tra Docker, .env, 5 cổng, xuống dòng EOL
 .\build-containers.bat up -Open   # build + chạy 5 container, tự mở trình duyệt
 ```
-
-Lần đầu mất vài phút đến vài chục phút. Spring Boot cần thêm khoảng 30 đến 60 giây sau khi container lên.
 
 **Bước 5. Mở trình duyệt:**
 
@@ -193,7 +298,7 @@ Lần đầu mất vài phút đến vài chục phút. Spring Boot cần thêm 
 Đăng nhập bằng [tài khoản demo](#tài-khoản-demo) bên dưới.
 
 > [!TIP]
-> Chạy bằng PowerShell trực tiếp: `powershell -ExecutionPolicy Bypass -File .\build-containers.ps1 up`. File `.bat` đã tự thêm `-ExecutionPolicy Bypass` cho lần chạy đó nên không cần sửa Execution Policy của máy. Chạy `.\build-containers.bat` không tham số sẽ hiện **menu** chọn lệnh.
+> Chạy bằng PowerShell trực tiếp: `powershell -ExecutionPolicy Bypass -File .\build-containers.ps1 up`. File `.bat` đã tự thêm `-ExecutionPolicy Bypass` cho lần chạy đó. Chạy `.\build-containers.bat` không tham số sẽ hiện **menu** chọn lệnh.
 
 ### Tài khoản demo
 
