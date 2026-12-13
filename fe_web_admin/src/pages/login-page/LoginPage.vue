@@ -11,6 +11,8 @@ import AdminRepository, {REQUEST_STATUS} from "@/repository/AdminRepository.js";
 import Footer from "@/components/footer/Footer.vue";
 import Header from "@/components/header/Header.vue";
 
+import { PhShieldCheck, PhUser, PhLockKey, PhKey, PhEye, PhEyeClosed, PhArrowLeft, PhWarningCircle } from '@phosphor-icons/vue';
+
 /* Thông báo hiển thị cho người dùng: gom 1 chỗ để dễ sửa câu chữ */
 const MESSAGE = {
   ADMIN_ID_REQUIRED: 'Vui lòng nhập mã quản trị viên.',
@@ -40,6 +42,14 @@ export default {
     ButtonRed,
     Header,
     Footer,
+    PhShieldCheck,
+    PhUser,
+    PhLockKey,
+    PhKey,
+    PhEye,
+    PhEyeClosed,
+    PhArrowLeft,
+    PhWarningCircle,
   },
 
   created() {
@@ -168,6 +178,15 @@ export default {
     togglePassword() {
       this.showPassword = !this.showPassword;
       this.focusField('password');
+    },
+
+    resetChallenge() {
+      this.challengeId = null;
+      this.keyAuthenticator = "";
+      this.password = "";
+      this.errors.totp = "";
+      this.validateLogin = "";
+      this.focusField('adminId');
     },
 
     /* ------------------------------------------------------------
@@ -494,16 +513,39 @@ export default {
   <form class="container-page-login" novalidate @submit.prevent="handleLoginEvent">
     <Header/>
     <section class="container-form-login-page">
-      <div class="form-login" :class="{ 'is-loading': isSubmitting, 'is-locked': isLocked }" :aria-busy="isSubmitting">
-        <h4 class="title-login">ĐĂNG NHẬP</h4>
+      <div class="form-login" :class="{ 'is-loading': isSubmitting, 'is-locked': isLocked, 'has-challenge': !!challengeId }" :aria-busy="isSubmitting">
 
-        <!-- fieldset[disabled] khoá cùng lúc mọi ô nhập, checkbox và nút bên trong
-             (đang đăng nhập, hoặc đang bị khóa vì nhập sai khóa 6 số quá nhiều lần) -->
+        <!-- Google-style Brand Header -->
+        <div class="auth-brand-header">
+          <div class="auth-brand-icon">
+            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
+            </svg>
+          </div>
+          <h1 class="title-login">Đăng nhập</h1>
+          <p class="subtitle-login">Sử dụng Tài khoản Quản trị viên của bạn</p>
+        </div>
+
+        <!-- If TOTP challenge active: User Account Chip (Google style) -->
+        <div v-if="challengeId" class="user-chip">
+          <div class="user-chip__avatar">
+            <PhUser :size="18" weight="bold" />
+          </div>
+          <span class="user-chip__name">Mã QTV: {{ adminId }}</span>
+          <button type="button" class="user-chip__switch" @click="resetChallenge" title="Đổi tài khoản">
+            <span>Đổi</span>
+          </button>
+        </div>
+
+        <!-- fieldset[disabled] khoá cùng lúc mọi ô nhập, checkbox và nút bên trong -->
         <fieldset class="form-fieldset" :disabled="isSubmitting || isLocked">
           <div class="form-fields">
 
-            <!-- Mã quản trị viên -->
-            <div class="field-group">
+            <!-- Mã quản trị viên (hidden when challenge active) -->
+            <div v-if="!challengeId" class="field-group">
               <div ref="boxAdminId"
                    class="form-floating style-input-login"
                    :class="{ 'has-error': invalidAdminId }">
@@ -518,7 +560,7 @@ export default {
                        :aria-describedby="errors.adminId ? 'errorAdminId' : null"
                        @input="setInputAdminId"
                        v-model="adminId">
-                <label for="floatingInputAdminId">Mã quản trị viên (nhập số)</label>
+                <label for="floatingInputAdminId">Mã quản trị viên</label>
               </div>
               <Transition name="error-fade">
                 <p v-if="errors.adminId" id="errorAdminId" class="field-error" role="alert">
@@ -527,8 +569,8 @@ export default {
               </Transition>
             </div>
 
-            <!-- Mật khẩu -->
-            <div class="field-group">
+            <!-- Mật khẩu (hidden when challenge active) -->
+            <div v-if="!challengeId" class="field-group">
               <div ref="boxPassword"
                    class="form-floating style-input-login has-toggle"
                    :class="{ 'has-error': invalidPassword }">
@@ -549,14 +591,8 @@ export default {
                         :aria-label="showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'"
                         :aria-pressed="showPassword"
                         @click="togglePassword">
-                  <svg v-if="!showPassword" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                  </svg>
-                  <svg v-else viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
-                    <line x1="1" y1="1" x2="23" y2="23"/>
-                  </svg>
+                  <PhEyeClosed v-if="!showPassword" :size="20" />
+                  <PhEye v-else :size="20" />
                 </button>
               </div>
               <Transition name="error-fade">
@@ -566,16 +602,19 @@ export default {
               </Transition>
             </div>
 
-            <!-- Khóa 6 số xác thực: luôn hiện.
-                 Đã cài 2FA -> bắt buộc nhập (server kiểm tra). Chưa cài 2FA -> để trống vẫn đăng nhập được. -->
-            <div class="field-group">
+            <!-- Khóa 6 số xác thực (TOTP): Enhanced styling for 2FA -->
+            <div class="field-group" :class="{ 'highlight-totp': challengeId }">
+              <div v-if="challengeId" class="totp-badge-header">
+                <PhShieldCheck :size="20" weight="fill" class="totp-icon" />
+                <span>Xác minh 2 bước (2-Step Verification)</span>
+              </div>
               <div ref="boxTotp"
-                   class="form-floating style-input-login"
+                   class="form-floating style-input-login totp-input-container"
                    :class="{ 'has-error': !!errors.totp }">
-                <input type="text" class="form-control border-radius-zero"
+                <input type="text" class="form-control border-radius-zero totp-code-input"
                        id="floatingInputKeyAuthenticator"
                        ref="inputTotp"
-                       placeholder="Khóa 6 số xác thực (để trống nếu chưa cài 2FA)"
+                       :placeholder="challengeId ? 'Nhập 6 chữ số OTP' : 'Khóa 6 số (nếu có 2FA)'"
                        inputmode="numeric"
                        autocomplete="one-time-code"
                        maxlength="6"
@@ -583,7 +622,9 @@ export default {
                        :aria-describedby="errors.totp ? 'errorTotp' : null"
                        @input="setInputKeyAuthenticator"
                        v-model="keyAuthenticator">
-                <label for="floatingInputKeyAuthenticator">Khóa 6 số xác thực (để trống nếu chưa cài 2FA)</label>
+                <label for="floatingInputKeyAuthenticator">
+                  {{ challengeId ? 'Mã xác thực 6 số (Google Authenticator)' : 'Khóa 6 số xác thực (để trống nếu chưa cài 2FA)' }}
+                </label>
               </div>
               <Transition name="error-fade">
                 <p v-if="errors.totp" id="errorTotp" class="field-error" role="alert">
@@ -595,11 +636,12 @@ export default {
             <!-- Lỗi chung của form -->
             <Transition name="error-fade">
               <div v-if="validateLogin" class="form-error-banner" role="alert">
-                {{ validateLogin }}
+                <PhWarningCircle :size="20" weight="fill" />
+                <span>{{ validateLogin }}</span>
               </div>
             </Transition>
 
-            <!-- Tạm khóa: đếm ngược, hết giờ tự mở lại form -->
+            <!-- Tạm khóa: đếm ngược -->
             <Transition name="error-fade">
               <div v-if="isLocked" class="form-error-banner form-lock-banner" role="alert">
                 <span>{{ lockMessage }}</span>
@@ -607,30 +649,43 @@ export default {
               </div>
             </Transition>
 
-            <div class="box-remember-me">
+            <!-- Checkbox Ghi nhớ -->
+            <div v-if="!challengeId" class="box-remember-me">
               <input type="checkbox" id="rememberMe" v-model="rememberMe" class="style-checkbox"/>
               <label for="rememberMe">Ghi nhớ mã quản trị viên</label>
             </div>
 
-            <!-- Nếu ButtonRed render <button type="submit"> thì có thể xoá @click (form @submit đã gọi rồi) -->
-            <ButtonRed class="btn-login btn-login-border-radius"
-                       @click="handleLoginEvent()"
-                       :text-button="isSubmitting ? '' : (isLocked ? 'Thử lại sau ' + lockCountdownLabel : 'Đăng nhập')"
-                       :loading-button="isSubmitting"
-                       :disable-button="isSubmitting || isLocked"
-            />
+            <!-- Google-Style Action Buttons -->
+            <div class="auth-actions">
+              <button v-if="challengeId" type="button" class="btn-google-secondary" @click="resetChallenge">
+                <PhArrowLeft :size="16" />
+                <span>Quay lại</span>
+              </button>
+              <button type="submit"
+                      class="btn-google-primary"
+                      :disabled="isSubmitting || isLocked"
+                      :class="{ 'full-width': !challengeId }">
+                <span v-if="isSubmitting" class="google-btn-spinner" aria-hidden="true"></span>
+                <span v-else>{{ isLocked ? 'Thử lại sau ' + lockCountdownLabel : (challengeId ? 'Xác nhận' : 'Đăng nhập') }}</span>
+              </button>
+            </div>
+
           </div>
         </fieldset>
 
-        <!-- Đọc trạng thái cho trình đọc màn hình -->
+        <!-- Trạng thái screen reader -->
         <span class="visually-hidden" role="status" aria-live="polite">
           {{ isSubmitting ? 'Đang đăng nhập...' : (isLocked ? 'Biểu mẫu đang tạm khóa do nhập sai quá nhiều lần.' : '') }}
         </span>
+
+        <!-- Footer link info -->
+        <div class="auth-footer-info">
+          <span>Bảo mật bởi Google TOTP RFC 6238 • AES-256</span>
+        </div>
       </div>
     </section>
     <Footer/>
   </form>
-
 </template>
 
 <style scoped lang="scss">

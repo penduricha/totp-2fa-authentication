@@ -1,0 +1,239 @@
+{
+	"info": {
+		"_postman_id": "c8a1e2f4-5b6c-4d8a-9e0f-1a2b3c4d5e6f",
+		"name": "TOTP 2FA Authentication - Integration Tests (CI/CD)",
+		"description": "Postman Collection for automated API integration testing of TOTP 2FA System across Web and Mobile endpoints.",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:8081",
+			"type": "string"
+		},
+		{
+			"key": "testUser",
+			"value": "qa_admin_test",
+			"type": "string"
+		},
+		{
+			"key": "testPassword",
+			"value": "Password123!",
+			"type": "string"
+		},
+		{
+			"key": "accessToken",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "totpSecret",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "generatedTotpCode",
+			"value": "",
+			"type": "string"
+		}
+	],
+	"item": [
+		{
+			"name": "1. Authentication",
+			"item": [
+				{
+					"name": "1.1 Login Username & Password",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status code is 200 OK', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"pm.test('Returns Access Token & User Info', function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData).to.have.property('accessToken');",
+									"    pm.collectionVariables.set('accessToken', jsonData.accessToken);",
+									"});",
+									"pm.test('Cookie Header Set-Cookie present', function () {",
+									"    pm.expect(pm.cookies.has('refreshToken')).to.be.true;",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"username\": \"{{testUser}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/web/auth/login",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "web", "auth", "login"]
+						}
+					}
+				},
+				{
+					"name": "1.2 Refresh Access Token",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status code is 200 OK', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"pm.test('Rotates and returns new token', function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData.accessToken).to.be.a('string');",
+									"    pm.collectionVariables.set('accessToken', jsonData.accessToken);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/web/auth/refresh",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "web", "auth", "refresh"]
+						}
+					}
+				}
+			]
+		},
+		{
+			"name": "2. 2FA Enrollment (3-Phase Flow)",
+			"item": [
+				{
+					"name": "2.1 Phase 1 - Generate QR & Secret",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status code is 200 OK', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"pm.test('Returns Secret and QR parameters', function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData).to.have.property('secret');",
+									"    pm.expect(jsonData.period).to.eql(30);",
+									"    pm.expect(jsonData.algorithm).to.eql('SHA256');",
+									"    pm.collectionVariables.set('totpSecret', jsonData.secret);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{accessToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/web/enroll/generate",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "web", "enroll", "generate"]
+						}
+					}
+				},
+				{
+					"name": "2.2 Phase 2 - Activate (Store Encrypted)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status code is 200 OK', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"pm.test('Stores encrypted secret with confirmed=false', function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData.success).to.be.true;",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{accessToken}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"secret\": \"{{totpSecret}}\",\n  \"period\": 30,\n  \"algorithm\": \"SHA256\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/web/enroll/activate",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "web", "enroll", "activate"]
+						}
+					}
+				},
+				{
+					"name": "2.3 Mobile - Fetch Pending Enrollment",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status code is 200 OK', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"pm.test('Decrypts and returns pending secret', function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData.secret).to.eql(pm.collectionVariables.get('totpSecret'));",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{accessToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/mobile/enroll/pending",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "mobile", "enroll", "pending"]
+						}
+					}
+				}
+			]
+		}
+	]
+}

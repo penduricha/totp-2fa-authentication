@@ -5,4 +5,10 @@ chmod +x build-containers.sh
 ./build-containers.sh down      # dừng, giữ dữ liệu
 ./build-containers.sh clean     # dừng và xóa cả dữ liệu DB, Redis
 
+
+docker compose down
 docker compose up -d --build
+
+250002177
+
+1234

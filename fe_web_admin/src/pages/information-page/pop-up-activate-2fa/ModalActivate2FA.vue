@@ -1,10 +1,9 @@
 <script>
 import './modal-activate-2fa.scss';
 // npm install @phosphor-icons/vue --legacy-peer-deps
-import { PhCopy, PhCheck, PhCheckCircle, PhWarningCircle } from '@phosphor-icons/vue'
+import { PhCopy, PhCheck, PhCheckCircle, PhWarningCircle, PhKey, PhShieldCheck, PhClock, PhArrowClockwise } from '@phosphor-icons/vue'
 import { TokenLogin } from '@/model/TokenLogin.js'
 import { EnrollmentRepository } from '@/repository/EnrollmentRepository.js'
-// import ButtonRed from "@/components/button/button_red/ButtonRed.vue";
 
 const FEEDBACK_DURATION = 3000 // ms: thời gian hiện alert + icon tích
 
@@ -19,7 +18,11 @@ export default {
     PhCopy,
     PhCheck,
     PhCheckCircle,
-    PhWarningCircle
+    PhWarningCircle,
+    PhKey,
+    PhShieldCheck,
+    PhClock,
+    PhArrowClockwise
   },
 
   data() {
@@ -262,86 +265,100 @@ export default {
     <!-- modal-dialog-scrollable: màn hình thấp (xoay ngang) thì body cuộn, header/footer cố định -->
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <!-- Đang gọi API Kích hoạt: inert = chặn cả chuột lẫn bàn phím trong modal -->
-      <div class="modal-content shadow border-radius-zero"
+      <div class="modal-content shadow-lg border-0 google-modal-card"
            :inert="loadingButtonActivate ? '' : null"
            :aria-busy="loadingButtonActivate">
         <!-- Header Modal -->
-        <div class="modal-header bg-custom-blue text-white border-radius-zero">
-          <h5 class="modal-title fw-bold" id="setup2FaModalLabel">
-            <i class="fa-solid fa-key me-1" aria-hidden="true"></i> Cài đặt xác thực 2 lớp 2FA
-          </h5>
-          <button ref="btnClose" type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"
+        <div class="modal-header google-modal-header">
+          <div class="google-modal-header__icon">
+            <PhKey :size="24" weight="bold" />
+          </div>
+          <div class="google-modal-header__text">
+            <h5 class="modal-title" id="setup2FaModalLabel">
+              Thiết lập Xác thực 2 bước (2FA)
+            </h5>
+            <p class="modal-subtitle">Thêm lớp bảo mật bằng ứng dụng Authenticator</p>
+          </div>
+          <button ref="btnClose" type="button" class="btn-close" data-bs-dismiss="modal"
                   aria-label="Đóng" :disabled="loadingButtonActivate"/>
         </div>
 
         <!-- Khóa bí mật (không có mã dự phòng: quên khóa thì hủy và cài lại) -->
-        <div class="modal-body border-radius-zero">
+        <div class="modal-body google-modal-body">
           <!-- Đã bỏ class "small": cỡ chữ do biến --m2fa-text-size trong SCSS điều khiển theo thiết bị -->
-          <p class="modal-2fa__desc text-muted">
-            Sao chép chuỗi khóa bí mật dưới đây và dán vào ứng dụng di động <strong>Authenticator</strong> của để bắt đầu sinh mã 6 số.
+          <p class="modal-2fa__desc text-secondary">
+            Sao chép chuỗi khóa bí mật dưới đây và dán vào ứng dụng di động <strong>Authenticator</strong> của bạn để bắt đầu sinh mã 6 số.
             Khóa chỉ hiển thị trong cửa sổ này; nếu quên, hãy hủy và cài lại.
           </p>
 
           <!-- Khóa Bí Mật (Secret Key) -->
           <div class="modal-2fa__field">
-            <label for="secretKey2fa" class="form-label fw-bold small color-text-label">KHÓA BÍ MẬT (SECRET KEY):</label>
-            <div class="input-group">
+            <label for="secretKey2fa" class="form-label google-field-label">
+              <PhShieldCheck :size="16" weight="bold" />
+              <span>KHÓA BÍ MẬT (SECRET KEY):</span>
+            </label>
+            <div class="input-group google-secret-group">
               <input
                   id="secretKey2fa"
                   ref="secretInput"
                   type="text"
-                  class="form-control modal-2fa__secret font-monospace bg-light text-dark border-radius-zero"
+                  class="form-control modal-2fa__secret font-monospace google-secret-input"
                   :value="secretKey"
-                  :placeholder="loadingSecretKey ? 'Đang tạo khóa...' : (secretKeyError ? 'Không thể tạo khóa' : '')"
+                  :placeholder="loadingSecretKey ? 'Đang tạo khóa bí mật...' : (secretKeyError ? 'Không thể tạo khóa' : '')"
                   :aria-busy="loadingSecretKey"
                   readonly
                   autocomplete="off"
                   spellcheck="false"
                   @focus="$event.target.select()"
               >
-              <!-- Khi đã copy: bỏ các class outline-primary để nền --blue-color + icon trắng hiển thị đúng -->
+              <!-- Khi đã copy: dùng style Google primary/copied -->
               <button
-                  class="btn border-radius-zero btn-copy"
-                  :class="copied ? 'is-copied' : 'btn-outline-primary border-primary text-custom-blue'"
+                  class="btn btn-copy google-copy-btn"
+                  :class="copied ? 'is-copied' : ''"
                   type="button"
                   :disabled="!secretKey"
                   :aria-label="copied ? 'Đã sao chép' : 'Sao chép khóa bí mật'"
                   :title="copied ? 'Đã sao chép' : 'Sao chép'"
                   @click="copySecret"
               >
-                <PhCheck v-if="copied" :size="20" weight="bold" color="#fff" aria-hidden="true" />
-                <PhCopy v-else :size="20" aria-hidden="true" />
+                <PhCheck v-if="copied" :size="20" weight="bold" aria-hidden="true" />
+                <PhCopy v-else :size="20" weight="bold" aria-hidden="true" />
+                <span class="btn-copy__text">{{ copied ? 'Đã chép' : 'Sao chép' }}</span>
               </button>
             </div>
             <!-- Lỗi tạo khóa (mất mạng, hết phiên...): cho thử lại ngay trong modal -->
             <button
                 v-if="secretKeyError"
                 type="button"
-                class="btn btn-link p-0 mt-1 small"
+                class="btn btn-link p-0 mt-2 small text-danger d-inline-flex align-items-center gap-1"
                 @click="requestSecretKey"
-            >Thử lại</button>
+            >
+              <PhArrowClockwise :size="16" weight="bold" />
+              <span>Thử tạo lại khóa</span>
+            </button>
           </div>
 
           <!-- Tùy chọn tần suất thời gian (Time Interval) -->
           <div class="modal-2fa__field">
-            <label for="interval2fa" class="form-label fw-bold small color-text-label">TẦN SUẤT ĐỔI MÃ (INTERVAL):</label>
-            <select id="interval2fa" v-model.number="intervalSeconds" class="form-select border-radius-zero" aria-describedby="interval2faHelp">
-              <option value="15">15 giây</option>
-              <option value="30">30 giây</option>
+            <label for="interval2fa" class="form-label google-field-label">
+              <PhClock :size="16" weight="bold" />
+              <span>TẦN SUẤT ĐỔI MÃ (INTERVAL):</span>
+            </label>
+            <select id="interval2fa" v-model.number="intervalSeconds" class="form-select google-select" aria-describedby="interval2faHelp">
+              <option value="15">15 giây (Nâng cao)</option>
+              <option value="30">30 giây (Chuẩn Google Auth)</option>
               <option value="45">45 giây</option>
-              <option value="60">60 giây</option>
+              <option value="60">60 giây (Mở rộng)</option>
             </select>
-            <div id="interval2faHelp" class="form-text text-muted">Lựa chọn thời gian đếm ngược đổi mã OTP trên App di động.</div>
+            <div id="interval2faHelp" class="form-text google-hint-text">Lựa chọn thời gian đếm ngược đổi mã OTP trên ứng dụng Authenticator di động.</div>
           </div>
         </div>
 
-        <!-- Footer Modal: không viền, chỉ có nút Kích hoạt.
-             Nút là <button> thường (class "btn-activate"), KHÔNG dùng .btn của Bootstrap
-             nên trạng thái loading/disabled hoàn toàn do method + SCSS riêng điều khiển. -->
-        <div class="modal-footer border-0 bg-transparent justify-content-center border-radius-zero">
+        <!-- Footer Modal: Google pill action buttons -->
+        <div class="modal-footer google-modal-footer">
           <button
               type="button"
-              class="btn-activate"
+              class="btn-activate google-btn-activate"
               :class="{ 'is-loading': loadingButtonActivate }"
               :disabled="disableButtonActivate || !secretKey"
               :aria-busy="loadingButtonActivate"
@@ -355,12 +372,7 @@ export default {
       </div>
     </div>
 
-    <!--
-      Alert thông báo sao chép: Teleport ra <body> để luôn cố định ở góc phải trên viewport,
-      nằm trên modal + backdrop. Vùng aria-live luôn tồn tại để trình đọc màn hình đọc được nội dung.
-      Thành công: dùng class riêng "copy-alert--success" (nền --blue-color) thay cho "alert-success" của Bootstrap.
-      Lỗi: giữ "alert-danger" (đỏ) để phân biệt rõ trạng thái cảnh báo.
-    -->
+    <!-- Alert thông báo sao chép -->
     <Teleport to="body">
       <div class="copy-alert-container" aria-live="polite" aria-atomic="true">
         <Transition name="copy-alert">

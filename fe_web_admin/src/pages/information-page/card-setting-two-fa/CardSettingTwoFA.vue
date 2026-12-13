@@ -1,6 +1,7 @@
 <script>
 import './card-setting-two-fa.scss';
 import './two-fa-lock.scss';
+import { PhShieldCheck, PhShieldWarning, PhLockKey, PhClock, PhCheckCircle, PhWarningCircle, PhShieldSlash } from '@phosphor-icons/vue';
 import { TokenLogin } from '@/model/TokenLogin.js';
 import { EnrollmentRepository } from '@/repository/EnrollmentRepository.js';
 import ButtonBlue from "@/components/button/button_blue/ButtonBlue.vue";
@@ -43,7 +44,17 @@ const PENDING_POLL_SECONDS = 3;
 export default {
   name: "CardSettingTwoFA",
 
-  components: { ButtonBlue, ModalActivate2FA },
+  components: {
+    ButtonBlue,
+    ModalActivate2FA,
+    PhShieldCheck,
+    PhShieldWarning,
+    PhLockKey,
+    PhClock,
+    PhCheckCircle,
+    PhWarningCircle,
+    PhShieldSlash
+  },
 
   data() {
     return {
@@ -322,13 +333,9 @@ export default {
   <article class="two-fa-card" aria-labelledby="two_fa-title">
     <div class="two-fa-card__header">
       <span class="two-fa-card__icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-             stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="11" width="18" height="11" rx="2"/>
-          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-        </svg>
+        <PhLockKey :size="22" weight="bold" />
       </span>
-      <h3 id="two_fa-title" class="two-fa-card__title">Xác thực hai yếu tố</h3>
+      <h3 id="two_fa-title" class="two-fa-card__title">Xác thực 2 bước (Google TOTP 2FA)</h3>
     </div>
 
     <!-- Đang tải: chưa biết trạng thái thì không hiện đỏ/vàng/xanh -->
@@ -341,22 +348,9 @@ export default {
     <div v-else class="two_fa" :class="twoFaView.stateClass">
       <div class="two_fa__main">
         <span class="two_fa__icon" aria-hidden="true">
-          <svg v-if="isTwoFaEnabled" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            <polyline points="9 12 11 14 15 10"/>
-          </svg>
-          <svg v-else-if="isTwoFaPending" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/>
-            <polyline points="12 6 12 12 16 14"/>
-          </svg>
-          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            <line x1="12" y1="8" x2="12" y2="12"/>
-            <line x1="12" y1="16" x2="12.01" y2="16"/>
-          </svg>
+          <PhShieldCheck v-if="isTwoFaEnabled" :size="28" weight="fill" />
+          <PhClock v-else-if="isTwoFaPending" :size="28" weight="fill" />
+          <PhShieldWarning v-else :size="28" weight="fill" />
         </span>
 
         <div class="two_fa__content">
@@ -364,22 +358,9 @@ export default {
           <p class="two_fa__status" role="status">
             <span>Trạng thái:</span>
             <span class="ui-badge" :class="twoFaView.badgeClass">
-              <svg v-if="isTwoFaEnabled" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                   stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
-                <polyline points="22 4 12 14.01 9 11.01"/>
-              </svg>
-              <svg v-else-if="isTwoFaPending" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                   stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10"/>
-                <polyline points="12 6 12 12 16 14"/>
-              </svg>
-              <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                   stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-                <line x1="12" y1="9" x2="12" y2="13"/>
-                <line x1="12" y1="17" x2="12.01" y2="17"/>
-              </svg>
+              <PhCheckCircle v-if="isTwoFaEnabled" :size="16" weight="fill" aria-hidden="true" />
+              <PhClock v-else-if="isTwoFaPending" :size="16" weight="fill" aria-hidden="true" />
+              <PhShieldSlash v-else :size="16" weight="fill" aria-hidden="true" />
               {{ twoFaView.badgeText }}
             </span>
           </p>
